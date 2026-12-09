@@ -506,11 +506,20 @@
         '<form id="upload-form" class="split-60-40">' +
           '<div class="card">' +
             '<div class="card-title" style="margin-bottom:14px">1. Unggah Draf PDF & Metadata</div>' +
-            '<div class="dropzone" id="up-drop" style="margin-bottom:16px">' +
+            '<div class="dropzone" id="up-drop" style="margin-bottom:14px">' +
               '<div class="dropzone-icon">' + ik('upload') + '</div>' +
               '<div class="fw-700" id="up-fname">Tarik file PDF draf (Maks. 10 MB) atau klik untuk memilih</div>' +
               '<div class="muted mono" id="up-fhash" style="font-size:11px"></div>' +
               '<input type="file" id="up-file" accept="application/pdf" style="display:none">' +
+            '</div>' +
+            '<div class="pdf-preview-mini" id="up-pdf-wrap">' +
+              '<div class="pdf-toolbar"><span class="fw-700" style="font-size:12.5px">Pratinjau Dokumen PDF</span>' +
+                '<div style="display:flex;align-items:center;gap:6px">' +
+                  '<button type="button" class="btn btn-outline btn-sm" id="up-prev">‹ Prev</button>' +
+                  '<span class="mono" id="up-pinfo">1 / 1</span>' +
+                  '<button type="button" class="btn btn-outline btn-sm" id="up-next">Next ›</button>' +
+                '</div></div>' +
+              '<div class="pdf-canvas-wrap" style="max-width:100%"><canvas id="up-pdf-canvas"></canvas></div>' +
             '</div>' +
             '<div class="field"><label>Nomor Dokumen</label><input class="input" id="up-no" required placeholder="Contoh: INV-2026-1210"></div>' +
             '<div class="field"><label>Judul / Deskripsi Dokumen</label><input class="input" id="up-judul" required placeholder="Contoh: Invoice Vendor PT Sejahtera Q4"></div>' +
@@ -562,6 +571,25 @@
         Promise.all([CryptoPDF.fileToBase64(f), CryptoPDF.sha256File(f)]).then(function (r) {
           pdfBase64 = r[0]; draftHash = r[1];
           ctx.el.querySelector('#up-fhash').textContent = 'SHA-256 Draf: ' + draftHash.slice(0, 24) + '...';
+          // Render pratinjau PDF asli di aplikasi
+          var upWrap = ctx.el.querySelector('#up-pdf-wrap');
+          var upCanvas = ctx.el.querySelector('#up-pdf-canvas');
+          var upInfo = ctx.el.querySelector('#up-pinfo');
+          var curP = 1, pdfObj = null;
+          function showUpPage(n) {
+            if (!pdfObj) return;
+            curP = Math.max(1, Math.min(pdfObj.numPages, n));
+            upInfo.textContent = curP + ' / ' + pdfObj.numPages;
+            CryptoPDF.renderPdfPageToCanvas(pdfObj, curP, upCanvas, 600);
+          }
+          CryptoPDF.loadPdfDocument(pdfBase64).then(function (docObj) {
+            if (!docObj) return;
+            pdfObj = docObj;
+            upWrap.classList.add('show');
+            showUpPage(1);
+            ctx.el.querySelector('#up-prev').onclick = function () { showUpPage(curP - 1); };
+            ctx.el.querySelector('#up-next').onclick = function () { showUpPage(curP + 1); };
+          });
         });
       });
 
@@ -606,7 +634,7 @@
   };
 
   // =========================================================================
-  // HALAMAN 5: SIGN STUDIO (PRATINJAU PDF + STEMPEL TTD & QR + SHA-256)
+  // HALAMAN 5: SIGN STUDIO (PRATINJAU PDF ASLI + STEMPEL TTD & QR + SERTIFIKAT E-SIGN)
   // =========================================================================
   Halaman.sign = {
     muat: function () { return [['sign.queue', {}]]; },
@@ -621,7 +649,9 @@
         }
         var activeId = ctx.q.doc || items[0].id;
         var activeDoc = items.find(function (x) { return x.id === activeId; }) || items[0];
-        var stampPos = { xPct: 0.56, yPct: 0.72 };
+        var stampPos = { xPct: 0.56, yPct: 0.76, pageNum: 1 };
+        var loadedPdfData = null;
+        var pdfJsDoc = null;
 
         var selectorHtml = items.map(function (it) {
           return '<option value="' + esc(it.id) + '" ' + (it.id === activeDoc.id ? 'selected' : '') + '>' + esc(it.noDokumen) + ' — ' + esc(it.judul) + '</option>';
@@ -632,26 +662,29 @@
             '<select class="select" id="sign-doc-select" style="width:auto;min-width:280px">' + selectorHtml + '</select></div>' +
           '<div class="split-70-30">' +
             '<div class="pdf-stage" id="pdf-stage">' +
-              '<div class="pdf-sheet-mock" id="pdf-sheet">' +
-                '<div>' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1C1C1E;padding-bottom:10px;margin-bottom:18px">' +
-                    '<div><div class="mono fw-700">' + esc(activeDoc.noDokumen) + '</div><div style="font-weight:800;font-size:16px">' + esc(activeDoc.judul) + '</div></div>' +
-                    '<span class="cat-pill yellow">' + esc(activeDoc.kategori) + '</span>' +
+              '<div class="pdf-toolbar">' +
+                '<div class="fw-700" style="font-size:13px"><span class="mono">' + esc(activeDoc.noDokumen) + '</span> · Geser kotak TTD ke posisi diinginkan</div>' +
+                '<div style="display:flex;align-items:center;gap:6px">' +
+                  '<button type="button" class="btn btn-outline btn-sm" id="sign-prev">‹ Hal Sebelumnya</button>' +
+                  '<span class="mono fw-700" id="sign-pinfo">Memuat PDF...</span>' +
+                  '<button type="button" class="btn btn-outline btn-sm" id="sign-next">Hal Berikutnya ›</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pdf-canvas-wrap" id="pdf-sheet">' +
+                '<canvas id="sign-pdf-canvas" width="600" height="780"></canvas>' +
+                '<div class="stamp-box" id="stamp-box" style="left:56%;top:76%">' +
+                  '<div class="stamp-qr" id="stamp-qr-box">QR<br>SHA256</div>' +
+                  '<div style="font-size:10px;line-height:1.25">' +
+                    '<div style="color:var(--coral);font-weight:800">DIGITALLY SIGNED</div>' +
+                    '<div id="stamp-sig-slot"></div>' +
+                    '<b>' + esc(Sesi.me.nama) + '</b>' +
+                    '<div class="muted">' + esc(Sesi.me.jabatan || Sesi.me.role) + '</div>' +
                   '</div>' +
-                  '<p class="muted" style="font-size:12.5px;margin-bottom:14px">Pratinjau Kanvas Penempatan Stempel Digital. Geser kotak bergaris putus oranye di bawah ini untuk mengatur posisi blok Tanda Tangan & QR Verifikasi pada halaman terakhir PDF.</p>' +
-                  '<div style="height:14px;background:#F1F5F9;border-radius:4px;margin-bottom:8px;width:92%"></div>' +
-                  '<div style="height:14px;background:#F1F5F9;border-radius:4px;margin-bottom:8px;width:85%"></div>' +
-                  '<div style="height:14px;background:#F1F5F9;border-radius:4px;margin-bottom:24px;width:65%"></div>' +
                 '</div>' +
-                '<div class="stamp-box" id="stamp-box" style="left:56%;top:72%">' +
-                  '<div class="stamp-qr">QR<br>SHA256</div>' +
-                  '<div style="font-size:10px;line-height:1.3"><div style="color:var(--coral);font-weight:800">DIGITALLY SIGNED</div><b>' + esc(Sesi.me.nama) + '</b><div class="muted">' + esc(Sesi.me.jabatan || Sesi.me.role) + '</div></div>' +
-                '</div>' +
-                '<div class="muted mono" style="font-size:11px;border-top:1px solid #E5E7EB;padding-top:10px">ID: ' + esc(activeDoc.id) + ' · Pengaju: ' + esc(activeDoc.requesterNama) + '</div>' +
               '</div>' +
             '</div>' +
             '<div class="card">' +
-              '<div class="card-title" style="margin-bottom:12px">Panel Konfirmasi</div>' +
+              '<div class="card-title" style="margin-bottom:12px">Panel Pengesahan</div>' +
               '<div style="margin-bottom:14px;font-size:12.5px">' +
                 '<div><b>Status:</b> ' + badgeHtml(activeDoc.status) + '</div>' +
                 '<div style="margin-top:6px"><b>Tahap:</b> ' + (activeDoc.signedCount + 1) + ' dari ' + activeDoc.totalApprover + '</div>' +
@@ -660,16 +693,59 @@
                 '<button type="button" class="btn btn-outline btn-sm" data-pos="bl" style="flex:1">Kiri Bawah</button>' +
                 '<button type="button" class="btn btn-outline btn-sm" data-pos="br" style="flex:1">Kanan Bawah</button>' +
               '</div></div>' +
+              '<div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer">' +
+                '<input type="checkbox" id="sign-cert" checked style="width:16px;height:16px;accent-color:var(--coral)">' +
+                '<span>Lampirkan Halaman Sertifikat e-Sign (A4)</span></label></div>' +
               '<div class="field"><label>Catatan Pengesahan (Opsional)</label><input class="input" id="sign-note" placeholder="Contoh: Disetujui sesuai anggaran"></div>' +
               '<div class="field"><label>Kata Sandi / PIN Konfirmasi</label><input class="input" type="password" id="sign-pin" value="' + (API.isDemo() ? 'demo1234' : '') + '" placeholder="Masukkan kata sandi akun Anda"></div>' +
-              '<button type="button" class="btn btn-primary btn-block" id="btn-approve" style="margin-bottom:10px">Sahkan & Kunci SHA-256</button>' +
+              '<button type="button" class="btn btn-primary btn-block" id="btn-approve" style="margin-bottom:10px">Sahkan, Sertifikasi & Kunci SHA-256</button>' +
               '<button type="button" class="btn btn-danger btn-block" id="btn-reject">Tolak Dokumen</button>' +
             '</div>' +
           '</div>';
 
-        // Drag stamp box
+        var canvas = ctx.el.querySelector('#sign-pdf-canvas');
+        var pInfo = ctx.el.querySelector('#sign-pinfo');
         var box = ctx.el.querySelector('#stamp-box');
         var sheet = ctx.el.querySelector('#pdf-sheet');
+
+        function renderSignPage(n) {
+          if (!pdfJsDoc) return;
+          stampPos.pageNum = Math.max(1, Math.min(pdfJsDoc.numPages, n));
+          pInfo.textContent = 'Halaman ' + stampPos.pageNum + ' / ' + pdfJsDoc.numPages;
+          CryptoPDF.renderPdfPageToCanvas(pdfJsDoc, stampPos.pageNum, canvas, 640);
+        }
+
+        // Muat PDF asli & Spesimen TTD dari backend segera saat Sign Studio dibuka
+        Q('doc.getPdf', { id: activeDoc.id }).then(function (pdfData) {
+          if (ctx.basi()) return;
+          loadedPdfData = pdfData;
+          if (pdfData.specimenBase64) {
+            ctx.el.querySelector('#stamp-sig-slot').innerHTML =
+              '<img class="stamp-sig-img" src="data:image/png;base64,' + pdfData.specimenBase64 + '" alt="TTD">';
+          }
+          if (pdfData.pdfBase64 && pdfData.pdfBase64.length > 50) {
+            CryptoPDF.loadPdfDocument(pdfData.pdfBase64).then(function (docObj) {
+              if (!docObj || ctx.basi()) return;
+              pdfJsDoc = docObj;
+              renderSignPage(docObj.numPages); // Default ke halaman terakhir (tempat TTD)
+            }).catch(function () {
+              pInfo.textContent = 'Pratinjau PDF tidak tersedia';
+            });
+          } else {
+            pInfo.textContent = 'Dokumen Demo (Tanpa PDF)';
+            var c2d = canvas.getContext('2d');
+            c2d.fillStyle = '#FFFFFF'; c2d.fillRect(0, 0, canvas.width, canvas.height);
+            c2d.fillStyle = '#1C1C1E'; c2d.font = 'bold 20px sans-serif';
+            c2d.fillText(activeDoc.noDokumen + ' - ' + activeDoc.judul.slice(0, 36), 36, 70);
+            c2d.fillStyle = '#6B7280'; c2d.font = '14px sans-serif';
+            c2d.fillText('Unggah file PDF asli di menu Pengajuan Dokumen untuk melihat isi PDF di sini.', 36, 110);
+          }
+        });
+
+        ctx.el.querySelector('#sign-prev').addEventListener('click', function () { renderSignPage(stampPos.pageNum - 1); });
+        ctx.el.querySelector('#sign-next').addEventListener('click', function () { renderSignPage(stampPos.pageNum + 1); });
+
+        // Drag stamp box
         var dragging = false;
         box.addEventListener('pointerdown', function (e) { dragging = true; box.setPointerCapture(e.pointerId); });
         box.addEventListener('pointermove', function (e) {
@@ -687,7 +763,8 @@
         ctx.el.querySelectorAll('[data-pos]').forEach(function (b) {
           b.addEventListener('click', function () {
             var isL = this.getAttribute('data-pos') === 'bl';
-            stampPos = { xPct: isL ? 0.06 : 0.56, yPct: 0.72 };
+            stampPos.xPct = isL ? 0.06 : 0.56;
+            stampPos.yPct = 0.76;
             box.style.left = (stampPos.xPct * 100) + '%';
             box.style.top = (stampPos.yPct * 100) + '%';
           });
@@ -701,23 +778,40 @@
           var pin = ctx.el.querySelector('#sign-pin').value;
           if (!pin) { Toast.tampil('Masukkan kata sandi/PIN konfirmasi terlebih dahulu.', 'err'); return; }
           var btn = this;
-          btn.disabled = true; btn.textContent = 'Menyematkan TTD & Menghitung SHA-256...';
+          btn.disabled = true; btn.textContent = 'Menyematkan TTD, Sertifikat & SHA-256...';
 
-          Promise.all([Q('doc.getPdf', { id: activeDoc.id }), CryptoPDF.getClientIp()]).then(function (r) {
+          var pdfPromise = loadedPdfData ? Promise.resolve(loadedPdfData) : Q('doc.getPdf', { id: activeDoc.id });
+          Promise.all([pdfPromise, CryptoPDF.getClientIp()]).then(function (r) {
             var pdfData = r[0], ip = r[1];
+            var note = ctx.el.querySelector('#sign-note').value.trim();
+            var attachCert = ctx.el.querySelector('#sign-cert').checked;
+            var companyName = (Sesi.boot && Sesi.boot.branding && Sesi.boot.branding.companyName) || 'PT InternalSign Korporat Indonesia';
+            var verifyBaseUrl = (Sesi.boot && Sesi.boot.branding && Sesi.boot.branding.baseUrl) || (window.location.origin + window.location.pathname);
+
             return CryptoPDF.stampAndHashPdf({
               pdfBase64: pdfData.pdfBase64,
               specimenBase64: pdfData.specimenBase64,
               docId: activeDoc.id,
+              docNo: activeDoc.noDokumen,
+              docTitle: activeDoc.judul,
+              docCategory: activeDoc.kategori,
+              companyName: companyName,
+              verifyBaseUrl: verifyBaseUrl,
               signerName: Sesi.me.nama,
+              signerEmail: Sesi.me.email,
               signerTitle: Sesi.me.jabatan || Sesi.me.role,
+              ip: ip,
+              ua: navigator.userAgent,
+              note: note,
+              pageNum: stampPos.pageNum,
               xPct: stampPos.xPct,
-              yPct: stampPos.yPct
+              yPct: stampPos.yPct,
+              attachCertificate: attachCert
             }).then(function (stamped) {
               return T('doc.sign', {
                 id: activeDoc.id,
                 pin: pin,
-                catatan: ctx.el.querySelector('#sign-note').value.trim(),
+                catatan: (note ? note + ' | ' : '') + 'Cert: ' + stamped.certId,
                 signedPdfBase64: stamped.signedPdfBase64,
                 hashSha256: stamped.hashSha256,
                 ip: ip,
@@ -727,10 +821,10 @@
               });
             });
           }).then(function (res) {
-            Toast.tampil('Dokumen berhasil disahkan! SHA-256: ' + String(res.hashFinal).slice(0, 14) + '...', 'ok');
-            Router.ke('dashboard');
+            Toast.tampil('Dokumen SAH & bersertifikat! SHA-256: ' + String(res.hashFinal).slice(0, 14) + '...', 'ok');
+            Router.ke('archive');
           }).catch(function (err) {
-            btn.disabled = false; btn.textContent = 'Sahkan & Kunci SHA-256';
+            btn.disabled = false; btn.textContent = 'Sahkan, Sertifikasi & Kunci SHA-256';
             Toast.tampil(err.message || 'Gagal mengesahkan dokumen.', 'err');
           });
         });
@@ -817,10 +911,28 @@
             return '<tr><td class="mono fw-700">' + esc(x.noDokumen) + '</td>' +
               '<td><div class="fw-700">' + esc(x.judul) + '</div><div class="muted" style="font-size:11.5px">' + esc(x.kategori) + ' · ' + esc(x.requesterNama) + '</div></td>' +
               '<td>' + badgeHtml(x.status) + '</td><td>' + hBtn + '</td>' +
-              '<td><a href="#/audit?doc=' + esc(x.id) + '" class="btn btn-outline btn-sm">Audit Trail</a></td></tr>';
+              '<td><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-primary btn-sm" data-dl-pdf="' + esc(x.id) + '" data-dl-no="' + esc(x.noDokumen) + '">' + ik('download') + ' PDF</button>' +
+              '<a href="#/audit?doc=' + esc(x.id) + '" class="btn btn-outline btn-sm">Audit</a></div></td></tr>';
           }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Tidak ada dokumen yang cocok dengan filter.</td></tr>';
           ctx.el.querySelectorAll('[data-copy-hash]').forEach(function (b) {
             b.addEventListener('click', function () { salinTeks(this.getAttribute('data-copy-hash')); });
+          });
+          ctx.el.querySelectorAll('[data-dl-pdf]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var id = this.getAttribute('data-dl-pdf');
+              var no = this.getAttribute('data-dl-no') || id;
+              var btn = this;
+              btn.disabled = true;
+              Q('doc.getPdf', { id: id }).then(function (res) {
+                btn.disabled = false;
+                if (!res.pdfBase64 || res.pdfBase64.length < 50) {
+                  Toast.tampil('File PDF belum tersedia untuk dokumen ini.', 'warn'); return;
+                }
+                CryptoPDF.downloadPdfBase64(res.pdfBase64, 'InternalSign_' + no + '.pdf');
+                Toast.tampil('PDF berhasil diunduh.', 'ok');
+              }).catch(function (er) { btn.disabled = false; Toast.tampil(er.message, 'err'); });
+            });
           });
         }
         renderRows();

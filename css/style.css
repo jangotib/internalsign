@@ -548,3 +548,22 @@ table.tbl tbody tr:last-child td { border-bottom: none; }
   .login-left { padding: 28px; }
   .search-pill { width: 100%; }
 }
+
+/* Real PDF Viewer & Sign Studio Canvas (v1.1.0) */
+.pdf-toolbar {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
+}
+.pdf-canvas-wrap {
+  position: relative; width: 100%; max-width: 640px;
+  background: #fff; border: 1.5px solid var(--ink); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12); overflow: hidden;
+  line-height: 0;
+}
+.pdf-canvas-wrap canvas { display: block; width: 100%; height: auto; }
+.pdf-preview-mini {
+  margin-top: 12px; border: 1.5px solid var(--ink); border-radius: 14px;
+  background: var(--surface); padding: 12px; display: none;
+}
+.pdf-preview-mini.show { display: block; }
+.stamp-sig-img { max-height: 28px; max-width: 90px; object-fit: contain; display: block; margin-bottom: 2px; }

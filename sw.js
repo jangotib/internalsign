@@ -1,15 +1,15 @@
-const CACHE_NAME = 'internalsign-static-v1.0.0';
+const CACHE_NAME = 'internalsign-static-v1.1.0';
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=1.0.0',
-  './js/config.js?v=1.0.0',
-  './js/ikon.js?v=1.0.0',
-  './js/demo.js?v=1.0.0',
-  './js/api.js?v=1.0.0',
-  './js/charts.js?v=1.0.0',
-  './js/crypto-pdf.js?v=1.0.0',
-  './js/app.js?v=1.0.0'
+  './css/style.css?v=1.1.0',
+  './js/config.js?v=1.1.0',
+  './js/ikon.js?v=1.1.0',
+  './js/demo.js?v=1.1.0',
+  './js/api.js?v=1.1.0',
+  './js/charts.js?v=1.1.0',
+  './js/crypto-pdf.js?v=1.1.0',
+  './js/app.js?v=1.1.0'
 ];
 
 self.addEventListener('install', (e) => {
@@ -25,7 +25,6 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const url = e.request.url;
-  // ATURAN WAJIB: Jangan pernah meng-cache panggilan API GAS atau POST
   if (e.request.method !== 'GET' || url.includes('script.google.com') || url.includes('script.googleusercontent.com')) {
     return;
   }
