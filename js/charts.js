@@ -51,11 +51,12 @@ window.Charts = {
 
   renderCategoryDonut: function (byCat) {
     var palette = {
-      Invoice: '#FFE074',
-      PO: '#D8B4FE',
-      Laporan: '#C5E5FC',
-      Reimbursement: '#FF6B4A',
-      Memo: '#222222'
+      'Money Request': '#FFE074',
+      'Cashbon': '#D8B4FE',
+      'Close Cashbon': '#C5E5FC',
+      'Reimburs': '#FF6B4A',
+      'Formulir': '#86EFAC',
+      'Memo': '#222222'
     };
     var entries = Object.keys(byCat || {}).map(function (k) {
       return { key: k, val: byCat[k] || 0, color: palette[k] || '#94A3B8' };

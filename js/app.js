@@ -419,7 +419,7 @@
       var st = HST.dashboard = Object.assign({ kategori: 'ALL', q: '' }, HST.dashboard || {});
       return Q('dash.data', { kategori: st.kategori, q: st.q }).then(function (d) {
         if (ctx.basi()) return;
-        var cats = ['ALL', 'Invoice', 'PO', 'Reimbursement', 'Laporan', 'Memo'];
+        var cats = ['ALL', 'Money Request', 'Cashbon', 'Close Cashbon', 'Reimburs', 'Formulir', 'Memo'];
         var pillsHtml = cats.map(function (c) {
           return '<button type="button" class="pill-tab ' + (st.kategori === c ? 'aktif' : '') + '" data-cat="' + c + '">' + (c === 'ALL' ? 'Semua Dokumen' : c) + '</button>';
         }).join('');
@@ -442,7 +442,7 @@
                   '<span class="cat-pill ' + pillColors[idx % 3] + '">' + esc(doc.kategori) + '</span>' +
                   '<span>' + ik('bookmark') + '</span>' +
                 '</div>' +
-                '<div><div class="bento-title">' + esc(doc.judul) + '</div><div class="bento-sub">' + esc(doc.noDokumen) + '</div></div>' +
+                '<div><div class="bento-title">' + esc(doc.judul) + '</div><div class="bento-sub">' + esc(doc.noDokumen) + (doc.needDate ? ' · Batas: ' + esc(doc.needDate) : '') + '</div></div>' +
                 '<div class="prog-wrap">' +
                   '<div class="prog-label"><span>Progres Pengesahan</span><span>' + doc.signedCount + '/' + doc.totalApprover + ' Approver</span></div>' +
                   '<div class="prog-track"><div class="prog-fill" style="width:' + pct + '%"></div></div>' +
@@ -457,7 +457,7 @@
 
         var rowsHtml = (d.queue || []).map(function (doc) {
           return '<tr>' +
-            '<td><div class="fw-700">' + esc(doc.judul) + '</div><div class="mono muted">' + esc(doc.noDokumen) + ' · ' + esc(doc.kategori) + '</div></td>' +
+            '<td><div class="fw-700">' + esc(doc.judul) + '</div><div class="mono muted">' + esc(doc.noDokumen) + ' · ' + esc(doc.kategori) + (doc.needDate ? ' · Need Date: ' + esc(doc.needDate) : '') + '</div></td>' +
             '<td><div style="display:flex;align-items:center;gap:8px"><div class="avatar sm sky">' + esc(initials(doc.requesterNama)) + '</div><span>' + esc(doc.requesterNama) + '</span></div></td>' +
             '<td>' + badgeHtml(doc.status) + '<div class="muted" style="font-size:11px;margin-top:3px">' + esc(String(doc.tanggalDibuat).slice(0, 16)) + '</div></td>' +
           '</tr>';
@@ -523,10 +523,12 @@
             '</div>' +
             '<div class="field"><label>Nomor Dokumen</label><input class="input" id="up-no" required placeholder="Contoh: INV-2026-1210"></div>' +
             '<div class="field"><label>Judul / Deskripsi Dokumen</label><input class="input" id="up-judul" required placeholder="Contoh: Invoice Vendor PT Sejahtera Q4"></div>' +
-            '<div class="field"><label>Kategori Dokumen</label><select class="select" id="up-kat">' +
-              '<option value="Invoice">Invoice</option><option value="PO">PO (Purchase Order)</option>' +
-              '<option value="Reimbursement">Reimbursement</option><option value="Laporan">Laporan Keuangan</option><option value="Memo">Memo Anggaran</option>' +
+            '<div class="field"><label>Jenis Dokumen</label><select class="select" id="up-kat">' +
+              '<option value="Money Request">Money Request</option><option value="Cashbon">Cashbon</option>' +
+              '<option value="Close Cashbon">Close Cashbon</option><option value="Reimburs">Reimburs</option>' +
+              '<option value="Formulir">Formulir</option><option value="Memo">Memo</option>' +
             '</select></div>' +
+            '<div class="field"><label>Need Date (Tanggal Maksimal Selesai TTD)</label><input class="input" type="date" id="up-need-date" required></div>' +
           '</div>' +
           '<div class="card">' +
             '<div class="card-title" style="margin-bottom:6px">2. Urutan Approver Berjenjang</div>' +
@@ -614,6 +616,7 @@
             noDokumen: ctx.el.querySelector('#up-no').value.trim(),
             judul: ctx.el.querySelector('#up-judul').value.trim(),
             kategori: ctx.el.querySelector('#up-kat').value,
+            needDate: ctx.el.querySelector('#up-need-date').value,
             approvers: selectedChain,
             fileName: chosenFile ? chosenFile.name : 'draft_demo.pdf',
             pdfBase64: pdfBase64 || 'JVBERi0xLjQK',
@@ -683,7 +686,7 @@
               '<div class="card-title" style="margin-bottom:12px">Panel Pengesahan</div>' +
               '<div style="margin-bottom:14px;font-size:12.5px">' +
                 '<div><b>Status:</b> ' + badgeHtml(activeDoc.status) + '</div>' +
-                '<div style="margin-top:6px"><b>Tahap:</b> ' + (activeDoc.signedCount + 1) + ' dari ' + activeDoc.totalApprover + '</div>' +
+                '<div style="margin-top:6px"><b>Tahap:</b> ' + (activeDoc.signedCount + 1) + ' dari ' + activeDoc.totalApprover + '</div>' + (activeDoc.needDate ? '<div style="margin-top:6px"><b>Need Date:</b> <span class="mono fw-700" style="color:var(--coral)">' + esc(activeDoc.needDate) + '</span></div>' : '') +
               '</div>' +
               '<div class="field"><label>Gaya Tanda Tangan (Transparan)</label>' +
                 '<select class="select" id="sign-style">' +
@@ -969,7 +972,7 @@
               '<div class="card-title">Tabel Arsip Dokumen</div>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
                 '<input class="input" id="arc-q" value="' + esc(st.q) + '" placeholder="Filter nomor / judul / hash..." style="width:210px;height:36px">' +
-                '<select class="select" id="arc-kat" style="width:auto;height:36px"><option value="ALL">Semua Kategori</option><option value="Invoice">Invoice</option><option value="PO">PO</option><option value="Reimbursement">Reimbursement</option><option value="Laporan">Laporan</option><option value="Memo">Memo</option></select>' +
+                '<select class="select" id="arc-kat" style="width:auto;height:36px"><option value="ALL">Semua Jenis</option><option value="Money Request">Money Request</option><option value="Cashbon">Cashbon</option><option value="Close Cashbon">Close Cashbon</option><option value="Reimburs">Reimburs</option><option value="Formulir">Formulir</option><option value="Memo">Memo</option></select>' +
                 '<select class="select" id="arc-st" style="width:auto;height:36px"><option value="ALL">Semua Status</option><option value="SAH">SAH</option><option value="MENUNGGU">MENUNGGU</option><option value="DITOLAK">DITOLAK</option></select>' +
               '</div>' +
             '</div>' +
@@ -986,7 +989,7 @@
               ? '<button type="button" class="btn btn-outline btn-sm" data-copy-hash="' + esc(x.hashFinal) + '">' + ik('copy') + ' ' + esc(x.hashFinal.slice(0, 10)) + '...</button>'
               : '<span class="muted">-</span>';
             return '<tr><td class="mono fw-700">' + esc(x.noDokumen) + '</td>' +
-              '<td><div class="fw-700">' + esc(x.judul) + '</div><div class="muted" style="font-size:11.5px">' + esc(x.kategori) + ' · ' + esc(x.requesterNama) + '</div></td>' +
+              '<td><div class="fw-700">' + esc(x.judul) + '</div><div class="muted" style="font-size:11.5px">' + esc(x.kategori) + ' · ' + esc(x.requesterNama) + (x.needDate ? ' · Need Date: ' + esc(x.needDate) : '') + '</div></td>' +
               '<td>' + badgeHtml(x.status) + '</td><td>' + hBtn + '</td>' +
               '<td><div style="display:flex;gap:6px;flex-wrap:wrap">' +
               '<button type="button" class="btn btn-primary btn-sm" data-dl-pdf="' + esc(x.id) + '" data-dl-no="' + esc(x.noDokumen) + '">' + ik('download') + ' PDF</button>' +
@@ -1020,10 +1023,10 @@
 
         ctx.el.querySelector('#btn-exp-xls').addEventListener('click', function () {
           var rows = filterItems().map(function (x) {
-            return [x.id, x.noDokumen, x.judul, x.kategori, x.requesterNama, x.status, x.tanggalDibuat, x.tanggalSah, x.hashFinal];
+            return [x.id, x.noDokumen, x.judul, x.kategori, x.requesterNama, x.status, x.needDate || '-', x.tanggalDibuat, x.tanggalSah, x.hashFinal];
           });
           CryptoPDF.exportExcelCsv('Arsip_InternalSign_' + new Date().toISOString().slice(0, 10),
-            ['ID', 'No Dokumen', 'Judul', 'Kategori', 'Pengaju', 'Status', 'Tanggal Dibuat', 'Tanggal Sah', 'Hash SHA-256'], rows);
+            ['ID', 'No Dokumen', 'Judul', 'Jenis Dokumen', 'Pengaju', 'Status', 'Need Date', 'Tanggal Dibuat', 'Tanggal Sah', 'Hash SHA-256'], rows);
           Toast.tampil('File Excel (.csv) berhasil diunduh.', 'ok');
         });
 
@@ -1128,9 +1131,9 @@
               '<div class="field"><label>Email Perusahaan</label><input class="input" type="email" id="u-email" required value="' + esc(u.email) + '"></div>' +
               '<div class="field"><label>Jabatan Resmi</label><input class="input" id="u-jab" value="' + esc(u.jabatan) + '"></div>' +
               '<div class="field"><label>Role (RBAC)</label><select class="select" id="u-role">' +
-                '<option value="ADMIN" ' + (u.role === 'ADMIN' ? 'selected' : '') + '>ADMIN (Manager Finance)</option>' +
-                '<option value="APPROVER" ' + (u.role === 'APPROVER' ? 'selected' : '') + '>APPROVER (Direksi / Kadiv)</option>' +
-                '<option value="REQUESTER" ' + (u.role === 'REQUESTER' ? 'selected' : '') + '>REQUESTER (Staf Finance/Tax)</option>' +
+                '<option value="ADMIN" ' + (u.role === 'ADMIN' ? 'selected' : '') + '>ADMIN</option>' +
+                '<option value="APPROVER" ' + (u.role === 'APPROVER' ? 'selected' : '') + '>APPROVER</option>' +
+                '<option value="REQUESTER" ' + (u.role === 'REQUESTER' ? 'selected' : '') + '>REQUESTER</option>' +
               '</select></div>' +
               '<div class="field"><label>Kata Sandi ' + (u.id ? '(Kosongkan jika tidak diubah)' : '(Wajib min. 6 karakter)') + '</label><input class="input" type="password" id="u-pass" ' + (u.id ? '' : 'required') + '></div>' +
               '<div class="field"><label>Gambar Spesimen Tanda Tangan (Coret langsung di bawah)</label>' +

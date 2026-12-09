@@ -16,29 +16,29 @@ window.DEMO = (function () {
     docs: [
       {
         id: 'DOC-202612-001', noDokumen: 'INV-2026-1208', judul: 'Invoice Vendor PT Maju Jaya — Server Cloud Q4',
-        kategori: 'Invoice', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
+        kategori: 'Money Request', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
         alur: [
           { step: 1, email: 'finance@perusahaan.co.id', nama: 'Budi Santoso', jabatan: 'Manager Finance & Accounting', status: 'PENDING', signedAt: '' },
           { step: 2, email: 'direktur@perusahaan.co.id', nama: 'Hendra Wijaya', jabatan: 'Direktur Operasional', status: 'PENDING', signedAt: '' }
         ],
         currentStep: 1, signedCount: 0, totalApprover: 2,
         currentApproverEmail: 'finance@perusahaan.co.id', currentApproverNama: 'Budi Santoso',
-        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: '2026-12-09 08:15:00 WIB', tanggalSah: ''
+        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: '2026-12-09 08:15:00 WIB', tanggalSah: '', needDate: '2026-12-15'
       },
       {
         id: 'DOC-202612-002', noDokumen: 'PO-2026-0412', judul: 'PO Pengadaan 10 Unit Laptop Tim Audit & Tax',
-        kategori: 'PO', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
+        kategori: 'Cashbon', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
         alur: [
           { step: 1, email: 'finance@perusahaan.co.id', nama: 'Budi Santoso', jabatan: 'Manager Finance & Accounting', status: 'SIGNED', signedAt: '2026-12-08 14:20:00 WIB' },
           { step: 2, email: 'direktur@perusahaan.co.id', nama: 'Hendra Wijaya', jabatan: 'Direktur Operasional', status: 'PENDING', signedAt: '' }
         ],
         currentStep: 2, signedCount: 1, totalApprover: 2,
         currentApproverEmail: 'direktur@perusahaan.co.id', currentApproverNama: 'Hendra Wijaya',
-        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: '2026-12-08 10:05:00 WIB', tanggalSah: ''
+        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: '2026-12-08 10:05:00 WIB', tanggalSah: '', needDate: '2026-12-15'
       },
       {
         id: 'DOC-202612-003', noDokumen: 'FIN-2026-1130', judul: 'Laporan Laba Rugi & Neraca Closing November 2026',
-        kategori: 'Laporan', requesterEmail: 'tax@perusahaan.co.id', requesterNama: 'Dewi Lestari',
+        kategori: 'Close Cashbon', requesterEmail: 'tax@perusahaan.co.id', requesterNama: 'Dewi Lestari',
         alur: [
           { step: 1, email: 'finance@perusahaan.co.id', nama: 'Budi Santoso', jabatan: 'Manager Finance & Accounting', status: 'SIGNED', signedAt: '2026-12-05 16:40:00 WIB' },
           { step: 2, email: 'direktur@perusahaan.co.id', nama: 'Hendra Wijaya', jabatan: 'Direktur Operasional', status: 'SIGNED', signedAt: '2026-12-05 17:12:00 WIB' }
@@ -49,7 +49,7 @@ window.DEMO = (function () {
       },
       {
         id: 'DOC-202611-019', noDokumen: 'RMB-2026-0891', judul: 'Reimbursement Perjalanan Dinas Audit Cabang Surabaya',
-        kategori: 'Reimbursement', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
+        kategori: 'Reimburs', requesterEmail: 'staf.fin@perusahaan.co.id', requesterNama: 'Siti Rahmawati',
         alur: [
           { step: 1, email: 'finance@perusahaan.co.id', nama: 'Budi Santoso', jabatan: 'Manager Finance & Accounting', status: 'SIGNED', signedAt: '2026-11-28 11:10:00 WIB' }
         ],
@@ -65,7 +65,7 @@ window.DEMO = (function () {
         ],
         currentStep: 1, signedCount: 0, totalApprover: 1,
         currentApproverEmail: '', currentApproverNama: '',
-        status: 'DITOLAK', hashFinal: '', tanggalDibuat: '2026-11-20 14:22:00 WIB', tanggalSah: ''
+        status: 'DITOLAK', hashFinal: '', tanggalDibuat: '2026-11-20 14:22:00 WIB', tanggalSah: '', needDate: '2026-12-15'
       }
     ],
     audit: [
@@ -99,8 +99,8 @@ window.DEMO = (function () {
     if (action === 'auth.boot') {
       var menuAll = [
         { id: 'dashboard', label: 'Dashboard Ringkasan', ikon: 'grid', roles: ['ADMIN', 'REQUESTER', 'APPROVER'] },
-        { id: 'upload', label: 'Pengajuan Dokumen', ikon: 'upload', roles: ['ADMIN', 'REQUESTER'] },
-        { id: 'sign', label: 'Ruang Pengesahan', ikon: 'pen', roles: ['ADMIN', 'APPROVER'] },
+        { id: 'upload', label: 'Pengajuan Dokumen', ikon: 'upload', roles: ['ADMIN', 'REQUESTER', 'APPROVER'] },
+        { id: 'sign', label: 'Ruang Pengesahan', ikon: 'pen', roles: ['ADMIN', 'REQUESTER', 'APPROVER'] },
         { id: 'archive', label: 'Laporan & Arsip', ikon: 'chart', roles: ['ADMIN', 'REQUESTER', 'APPROVER'] },
         { id: 'audit', label: 'Audit Trail', ikon: 'shield', roles: ['ADMIN', 'APPROVER', 'REQUESTER'] },
         { id: 'verify', label: 'Portal Verifikasi', ikon: 'check', roles: ['ADMIN', 'REQUESTER', 'APPROVER'] },
@@ -116,7 +116,7 @@ window.DEMO = (function () {
             pending: db.docs.filter(function (d) { return d.status === 'MENUNGGU'; }).length,
             sah: db.docs.filter(function (d) { return d.status === 'SAH'; }).length
           },
-          approvers: db.users.filter(function (x) { return x.role === 'ADMIN' || x.role === 'APPROVER'; }),
+          approvers: db.users,
           branding: { appName: 'InternalSign', companyName: db.settings.COMPANY_NAME }
         }
       };
@@ -153,7 +153,7 @@ window.DEMO = (function () {
         requesterEmail: me.email, requesterNama: me.nama, alur: alur,
         currentStep: 1, signedCount: 0, totalApprover: alur.length,
         currentApproverEmail: alur[0] ? alur[0].email : '', currentApproverNama: alur[0] ? alur[0].nama : '',
-        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: nowWib(), tanggalSah: '', pdfBase64: p.pdfBase64 || ''
+        status: 'MENUNGGU', hashFinal: '', tanggalDibuat: nowWib(), tanggalSah: '', needDate: '2026-12-15', pdfBase64: p.pdfBase64 || ''
       };
       db.docs.unshift(newDoc);
       db.audit.unshift({ Log_ID: 'LOG-' + Date.now().toString().slice(-4), ID_Dokumen: id, Aksi: 'UPLOAD', Aktor_Email: me.email, Timestamp_WIB: nowWib(), IP_Address: p.ip || '127.0.0.1', Info_Perangkat: navigator.userAgent.slice(0, 60), Hash_Snapshot: p.draftHash || '-', Catatan: 'Pengajuan baru: ' + p.judul });
@@ -202,7 +202,7 @@ window.DEMO = (function () {
       return { ok: true, data: { valid: true, hash: h, checkedAt: nowWib(), companyName: db.settings.COMPANY_NAME, document: { id: m.id, noDokumen: m.noDokumen, judul: m.judul, kategori: m.kategori, tanggalSah: m.tanggalSah, signers: m.alur } } };
     }
     if (action === 'archive.list') {
-      var byCat = { Invoice: 0, PO: 0, Reimbursement: 0, Laporan: 0, Memo: 0 };
+      var byCat = { 'Money Request': 0, 'Cashbon': 0, 'Close Cashbon': 0, 'Reimburs': 0, 'Formulir': 0, 'Memo': 0 };
       db.docs.forEach(function (d) { byCat[d.kategori] = (byCat[d.kategori] || 0) + 1; });
       return {
         ok: true,
