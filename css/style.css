@@ -567,3 +567,40 @@ table.tbl tbody tr:last-child td { border-bottom: none; }
 }
 .pdf-preview-mini.show { display: block; }
 .stamp-sig-img { max-height: 28px; max-width: 90px; object-fit: contain; display: block; margin-bottom: 2px; }
+
+/* v1.2.0: Transparent Sign Box, Resize Handle & Alex Brush Name Style */
+.stamp-box {
+  background: transparent !important;
+  box-shadow: none !important;
+  transform-origin: top left;
+  padding: 6px 8px;
+}
+.stamp-box.mode-alex {
+  width: auto !important;
+  min-width: 140px;
+  padding: 4px 10px;
+}
+.stamp-qr-img {
+  width: 48px; height: 48px; object-fit: contain; display: block; flex-shrink: 0;
+}
+.stamp-alex-text {
+  font-family: 'Alex Brush', cursive;
+  font-size: 32px;
+  line-height: 1.15;
+  color: #1C1C1E;
+  white-space: nowrap;
+  padding: 2px 4px;
+}
+.stamp-resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--coral);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+  cursor: nwse-resize;
+  z-index: 10;
+}

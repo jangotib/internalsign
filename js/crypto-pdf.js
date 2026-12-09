@@ -1,8 +1,10 @@
 /**
- * crypto-pdf.js v1.1.0 — Pratinjau PDF Asli (PDF.js), Stamping TTD & QR (pdf-lib),
- * Sertifikat Pengesahan Digital (Certificate of Completion), SHA-256 Lokal, & Ekspor Excel/PDF
+ * crypto-pdf.js v1.2.0 — Pratinjau PDF Asli (PDF.js), Stamping TTD Transparan & Resizable (pdf-lib),
+ * Opsi Font Alex Brush, QR Code ke https://internalsign.vercel.app/#/verify, & Sertifikat e-Sign
  */
 window.CryptoPDF = {
+  DEFAULT_VERIFY_URL: 'https://internalsign.vercel.app/#/verify',
+
   sha256Buffer: function (arrayBuffer) {
     return crypto.subtle.digest('SHA-256', arrayBuffer).then(function (hashBuf) {
       var arr = Array.from(new Uint8Array(hashBuf));
@@ -56,7 +58,6 @@ window.CryptoPDF = {
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
   },
 
-  // Lazy-load PDF.js untuk merender halaman PDF asli ke <canvas>
   _pdfJsPromise: null,
   loadPdfJs: function () {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
@@ -77,7 +78,6 @@ window.CryptoPDF = {
     return this._pdfJsPromise;
   },
 
-  // Lazy-load pdf-lib untuk menyematkan TTD, QR, dan halaman Sertifikat Pengesahan
   _pdfLibPromise: null,
   loadPdfLib: function () {
     if (window.PDFLib) return Promise.resolve(window.PDFLib);
@@ -92,7 +92,6 @@ window.CryptoPDF = {
     return this._pdfLibPromise;
   },
 
-  // Lazy-load QRCode generator untuk membuat QR Code PNG asli (disematkan ke PDF & Sertifikat)
   _qrLibPromise: null,
   loadQrLib: function () {
     if (window.QRCode) return Promise.resolve(window.QRCode);
@@ -107,15 +106,49 @@ window.CryptoPDF = {
     return this._qrLibPromise;
   },
 
-  makeQrPngBase64: function (text) {
+  // QR Code PNG transparan (#00000000) agar menyatu di atas dokumen berwarna
+  makeQrPngBase64: function (text, transparent) {
     return this.loadQrLib().then(function (QR) {
       if (!QR || !QR.toDataURL) return '';
-      return QR.toDataURL(text, { width: 180, margin: 1, color: { dark: '#1C1C1E', light: '#FFFFFF' } })
-        .catch(function () { return ''; });
+      return QR.toDataURL(text, {
+        width: 220,
+        margin: 1,
+        color: {
+          dark: '#1C1C1E',
+          light: transparent === false ? '#FFFFFF' : '#00000000'
+        }
+      }).catch(function () { return ''; });
     });
   },
 
-  // Render halaman PDF tertentu ke elemen <canvas>
+  // Render tulisan nama menggunakan font "Alex Brush" ke PNG transparan beresolusi tinggi
+  renderAlexBrushPng: function (nameText) {
+    var text = String(nameText || 'InternalSign').trim();
+    var ready = (document.fonts && document.fonts.load)
+      ? document.fonts.load('72px "Alex Brush"').catch(function () {})
+      : Promise.resolve();
+    return ready.then(function () {
+      var c = document.createElement('canvas');
+      var ctx = c.getContext('2d');
+      var fontSize = 96;
+      ctx.font = fontSize + 'px "Alex Brush", cursive';
+      var metrics = ctx.measureText(text);
+      var w = Math.max(240, Math.ceil(metrics.width) + 40);
+      var h = 136;
+      c.width = w;
+      c.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = fontSize + 'px "Alex Brush", cursive';
+      ctx.fillStyle = '#1C1C1E';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 20, h / 2 + 4);
+      return {
+        base64: c.toDataURL('image/png'),
+        ratio: w / h
+      };
+    });
+  },
+
   renderPdfPageToCanvas: function (pdfDoc, pageNum, canvas, maxWidth) {
     return pdfDoc.getPage(pageNum).then(function (page) {
       var vp0 = page.getViewport({ scale: 1 });
@@ -141,21 +174,32 @@ window.CryptoPDF = {
     });
   },
 
-  // Buat teks aman untuk font standar pdf-lib (WinAnsi)
   _safeAscii: function (s) {
     return String(s == null ? '' : s).replace(/[^\x20-\x7E]/g, ' ').trim();
   },
 
-  // Tempel TTD + QR Code di halaman & koordinat pilihan + Lampirkan Halaman Sertifikat e-Sign + Hitung SHA-256 Final
+  // Tempel TTD Transparan + Resizable + Opsi Alex Brush + QR ke https://internalsign.vercel.app/#/verify + Sertifikat A4
   stampAndHashPdf: function (opts) {
     var self = this;
     var hasRealPdf = opts.pdfBase64 && opts.pdfBase64.length > 50;
-    var verifyUrl = (opts.verifyBaseUrl || (window.location.origin + window.location.pathname)).replace(/#.*$/, '') + '#/verify';
+    var verifyUrl = this.DEFAULT_VERIFY_URL;
     var ts = opts.timestamp || new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB';
     var certId = 'CERT-' + String(opts.docId || 'DOC') + '-' + Date.now().toString(36).toUpperCase().slice(-5);
+    var signStyle = opts.signStyle || 'specimen'; // 'specimen' | 'alex_brush'
+    var includeQr = opts.includeQr !== false;
+    var scale = Math.max(0.4, Math.min(2.2, Number(opts.scale || 1)));
 
-    return Promise.all([this.loadPdfLib(), this.makeQrPngBase64(verifyUrl)]).then(function (libs) {
-      var PDFLib = libs[0], qrPngB64 = libs[1];
+    var alexPromise = signStyle === 'alex_brush'
+      ? this.renderAlexBrushPng(opts.signerName)
+      : Promise.resolve(null);
+
+    return Promise.all([
+      this.loadPdfLib(),
+      this.makeQrPngBase64(verifyUrl, true),   // QR transparan untuk halaman dokumen
+      this.makeQrPngBase64(verifyUrl, false),  // QR latar putih untuk halaman Sertifikat
+      alexPromise
+    ]).then(function (libs) {
+      var PDFLib = libs[0], qrTransB64 = libs[1], qrCertB64 = libs[2], alexObj = libs[3];
       if (!PDFLib || !hasRealPdf) {
         var payloadStr = 'INTERNALSIGN|' + opts.docId + '|' + opts.signerName + '|' + certId;
         var enc = new TextEncoder().encode(payloadStr);
@@ -170,57 +214,67 @@ window.CryptoPDF = {
           pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold),
           pdfDoc.embedFont(PDFLib.StandardFonts.Courier),
           opts.specimenBase64 ? pdfDoc.embedPng(self.base64ToUint8(opts.specimenBase64)).catch(function () { return null; }) : Promise.resolve(null),
-          qrPngB64 ? pdfDoc.embedPng(self.base64ToUint8(qrPngB64)).catch(function () { return null; }) : Promise.resolve(null)
+          qrTransB64 ? pdfDoc.embedPng(self.base64ToUint8(qrTransB64)).catch(function () { return null; }) : Promise.resolve(null),
+          qrCertB64 ? pdfDoc.embedPng(self.base64ToUint8(qrCertB64)).catch(function () { return null; }) : Promise.resolve(null),
+          alexObj ? pdfDoc.embedPng(self.base64ToUint8(alexObj.base64)).catch(function () { return null; }) : Promise.resolve(null)
         ]).then(function (res) {
-          var fontReg = res[0], fontBold = res[1], fontMono = res[2], sigImg = res[3], qrImg = res[4];
+          var fontReg = res[0], fontBold = res[1], fontMono = res[2], sigImg = res[3], qrTransImg = res[4], qrCertImg = res[5], alexImg = res[6];
           var pages = pdfDoc.getPages();
           var targetIdx = Math.max(0, Math.min(pages.length - 1, (opts.pageNum || pages.length) - 1));
           var page = pages[targetIdx];
           var sz = page.getSize();
 
-          // 1. Tempel Blok Stempel TTD + QR di koordinat persis pilihan Approver
-          var boxW = 215, boxH = 74;
-          var x = Math.max(18, Math.min(sz.width - boxW - 18, (opts.xPct != null ? opts.xPct : 0.58) * sz.width));
-          var y = Math.max(18, Math.min(sz.height - boxH - 18, sz.height - ((opts.yPct != null ? opts.yPct : 0.75) * sz.height) - boxH));
+          // 1. Tempel TTD TANPA background putih (100% transparan) + ukuran sesuai scale
+          if (signStyle === 'alex_brush' && alexImg) {
+            var qrSz = includeQr && qrTransImg ? Math.round(44 * scale) : 0;
+            var alexH = Math.round(46 * scale);
+            var alexW = Math.round(alexH * (alexObj.ratio || 2.8));
+            var totalW = (qrSz ? qrSz + 8 : 0) + alexW;
+            var totalH = Math.max(qrSz, alexH);
 
-          page.drawRectangle({
-            x: x, y: y, width: boxW, height: boxH,
-            color: PDFLib.rgb(1, 1, 1),
-            borderColor: PDFLib.rgb(0.11, 0.11, 0.12),
-            borderWidth: 1.2
-          });
-          page.drawRectangle({
-            x: x, y: y + boxH - 14, width: boxW, height: 14,
-            color: PDFLib.rgb(0.11, 0.11, 0.12)
-          });
-          page.drawText('DIGITALLY SIGNED - INTERNALSIGN', {
-            x: x + 6, y: y + boxH - 10.5, size: 6.5, font: fontBold, color: PDFLib.rgb(1, 0.88, 0.45)
-          });
+            var ax = Math.max(12, Math.min(sz.width - totalW - 12, (opts.xPct != null ? opts.xPct : 0.56) * sz.width));
+            var ay = Math.max(12, Math.min(sz.height - totalH - 12, sz.height - ((opts.yPct != null ? opts.yPct : 0.76) * sz.height) - totalH));
 
-          if (qrImg) {
-            page.drawImage(qrImg, { x: x + 6, y: y + 6, width: 48, height: 48 });
+            if (qrSz && qrTransImg) {
+              page.drawImage(qrTransImg, { x: ax, y: ay + (totalH - qrSz) / 2, width: qrSz, height: qrSz });
+            }
+            page.drawImage(alexImg, {
+              x: ax + (qrSz ? qrSz + 8 : 0),
+              y: ay + (totalH - alexH) / 2,
+              width: alexW,
+              height: alexH
+            });
+          } else {
+            var boxW = Math.round(210 * scale);
+            var boxH = Math.round(64 * scale);
+            var x = Math.max(12, Math.min(sz.width - boxW - 12, (opts.xPct != null ? opts.xPct : 0.56) * sz.width));
+            var y = Math.max(12, Math.min(sz.height - boxH - 12, sz.height - ((opts.yPct != null ? opts.yPct : 0.76) * sz.height) - boxH));
+
+            var qrSize = includeQr && qrTransImg ? Math.round(48 * scale) : 0;
+            if (qrSize && qrTransImg) {
+              page.drawImage(qrTransImg, { x: x, y: y + Math.round(6 * scale), width: qrSize, height: qrSize });
+            }
+
+            var txX = x + (qrSize ? qrSize + Math.round(8 * scale) : 0);
+            if (sigImg) {
+              page.drawImage(sigImg, { x: txX, y: y + Math.round(28 * scale), width: Math.round(78 * scale), height: Math.round(28 * scale) });
+            }
+            page.drawText(self._safeAscii(opts.signerName).slice(0, 28), {
+              x: txX, y: y + Math.round(19 * scale), size: Math.max(6, 8.5 * scale), font: fontBold, color: PDFLib.rgb(0.11, 0.11, 0.12)
+            });
+            page.drawText(self._safeAscii(opts.signerTitle).slice(0, 32), {
+              x: txX, y: y + Math.round(10.5 * scale), size: Math.max(5.5, 6.8 * scale), font: fontReg, color: PDFLib.rgb(0.28, 0.3, 0.34)
+            });
+            page.drawText(self._safeAscii(ts).slice(0, 30), {
+              x: txX, y: y + Math.round(3 * scale), size: Math.max(5, 6 * scale), font: fontMono, color: PDFLib.rgb(0.28, 0.3, 0.34)
+            });
           }
 
-          var txX = qrImg ? x + 60 : x + 8;
-          if (sigImg) {
-            page.drawImage(sigImg, { x: txX, y: y + 30, width: 72, height: 26 });
-          }
-          page.drawText(self._safeAscii(opts.signerName).slice(0, 26), {
-            x: txX, y: y + 21, size: 8, font: fontBold, color: PDFLib.rgb(0.11, 0.11, 0.12)
-          });
-          page.drawText(self._safeAscii(opts.signerTitle).slice(0, 30), {
-            x: txX, y: y + 12.5, size: 6.5, font: fontReg, color: PDFLib.rgb(0.4, 0.42, 0.46)
-          });
-          page.drawText(self._safeAscii(ts).slice(0, 30), {
-            x: txX, y: y + 4.5, size: 6, font: fontMono, color: PDFLib.rgb(0.4, 0.42, 0.46)
-          });
-
-          // 2. Tambahkan Halaman Sertifikat Pengesahan Digital (Certificate of Completion)
+          // 2. Halaman Sertifikat Pengesahan Digital (Certificate of Electronic Signature)
           if (opts.attachCertificate !== false) {
-            var certPage = pdfDoc.addPage([595.28, 841.89]); // A4 Portrait
+            var certPage = pdfDoc.addPage([595.28, 841.89]);
             var cw = 595.28, ch = 841.89;
 
-            // Header gelap khas Neo-Bento
             certPage.drawRectangle({ x: 36, y: ch - 115, width: cw - 72, height: 78, color: PDFLib.rgb(0.11, 0.11, 0.12) });
             certPage.drawText('CERTIFICATE OF ELECTRONIC SIGNATURE', {
               x: 54, y: ch - 68, size: 15, font: fontBold, color: PDFLib.rgb(1, 0.88, 0.45)
@@ -229,7 +283,6 @@ window.CryptoPDF = {
               x: 54, y: ch - 90, size: 9.5, font: fontReg, color: PDFLib.rgb(0.92, 0.92, 0.94)
             });
 
-            // Kotak Metadata Dokumen
             certPage.drawRectangle({
               x: 36, y: ch - 235, width: cw - 72, height: 102,
               color: PDFLib.rgb(0.97, 0.98, 0.99),
@@ -241,7 +294,6 @@ window.CryptoPDF = {
             certPage.drawText('Judul Dokumen   : ' + self._safeAscii(opts.docTitle || '-').slice(0, 62), { x: 52, y: ch - 202, size: 9, font: fontReg, color: PDFLib.rgb(0.11, 0.11, 0.12) });
             certPage.drawText('Kategori        : ' + self._safeAscii(opts.docCategory || '-') + '   |   Waktu Pengesahan: ' + self._safeAscii(ts), { x: 52, y: ch - 218, size: 8.5, font: fontReg, color: PDFLib.rgb(0.35, 0.37, 0.42) });
 
-            // Kotak Bukti Penandatangan & Jejak Forensik
             certPage.drawRectangle({
               x: 36, y: ch - 430, width: cw - 72, height: 175,
               color: PDFLib.rgb(1, 1, 1),
@@ -256,27 +308,27 @@ window.CryptoPDF = {
             certPage.drawText('Perangkat / Agent  : ' + self._safeAscii(opts.ua || '-').slice(0, 56), { x: 52, y: ch - 381, size: 8, font: fontMono, color: PDFLib.rgb(0.35, 0.37, 0.42) });
             certPage.drawText('Catatan Pengesahan : ' + self._safeAscii(opts.note || 'Disetujui & disahkan secara digital').slice(0, 60), { x: 52, y: ch - 398, size: 8.5, font: fontReg, color: PDFLib.rgb(0.11, 0.11, 0.12) });
 
-            if (sigImg) {
+            var certSig = (signStyle === 'alex_brush' && alexImg) ? alexImg : sigImg;
+            if (certSig) {
               certPage.drawRectangle({ x: cw - 180, y: ch - 365, width: 126, height: 68, borderColor: PDFLib.rgb(0.8, 0.82, 0.85), borderWidth: 1 });
-              certPage.drawImage(sigImg, { x: cw - 172, y: ch - 355, width: 110, height: 48 });
+              certPage.drawImage(certSig, { x: cw - 172, y: ch - 355, width: 110, height: 48 });
               certPage.drawText('Spesimen TTD Resmi', { x: cw - 156, y: ch - 376, size: 7.5, font: fontReg, color: PDFLib.rgb(0.4, 0.42, 0.46) });
             }
 
-            // Kotak Verifikasi QR & SHA-256
             certPage.drawRectangle({
               x: 36, y: ch - 575, width: cw - 72, height: 125,
               color: PDFLib.rgb(0.86, 0.99, 0.91),
               borderColor: PDFLib.rgb(0.09, 0.4, 0.2), borderWidth: 1.5
             });
-            if (qrImg) {
-              certPage.drawImage(qrImg, { x: 52, y: ch - 558, width: 92, height: 92 });
+            if (qrCertImg) {
+              certPage.drawImage(qrCertImg, { x: 52, y: ch - 558, width: 92, height: 92 });
             }
-            var vx = qrImg ? 160 : 52;
+            var vx = qrCertImg ? 160 : 52;
             certPage.drawText('VERIFIKASI KEASLIAN KRIPTOGRAFIS (SHA-256)', { x: vx, y: ch - 472, size: 10, font: fontBold, color: PDFLib.rgb(0.09, 0.4, 0.2) });
             certPage.drawText('Keaslian file PDF ini dikunci menggunakan algoritma SHA-256.', { x: vx, y: ch - 492, size: 8.5, font: fontReg, color: PDFLib.rgb(0.11, 0.11, 0.12) });
             certPage.drawText('Perubahan sekecil 1 karakter atau 1 piksel pasca-pengesahan akan', { x: vx, y: ch - 506, size: 8.5, font: fontReg, color: PDFLib.rgb(0.11, 0.11, 0.12) });
             certPage.drawText('mengubah sidik jari digital dan otomatis terdeteksi TIDAK VALID.', { x: vx, y: ch - 520, size: 8.5, font: fontReg, color: PDFLib.rgb(0.11, 0.11, 0.12) });
-            certPage.drawText('Portal Verifikasi: ' + self._safeAscii(verifyUrl).slice(0, 56), { x: vx, y: ch - 544, size: 8, font: fontMono, color: PDFLib.rgb(0.09, 0.4, 0.2) });
+            certPage.drawText('Portal Verifikasi: ' + verifyUrl, { x: vx, y: ch - 544, size: 8, font: fontMono, color: PDFLib.rgb(0.09, 0.4, 0.2) });
 
             certPage.drawText('Diterbitkan otomatis oleh sistem InternalSign. Dokumen ini sah sebagai bukti pengesahan internal perusahaan.', {
               x: 36, y: 42, size: 8, font: fontReg, color: PDFLib.rgb(0.45, 0.47, 0.5)

@@ -634,7 +634,7 @@
   };
 
   // =========================================================================
-  // HALAMAN 5: SIGN STUDIO (PRATINJAU PDF ASLI + STEMPEL TTD & QR + SERTIFIKAT E-SIGN)
+  // HALAMAN 5: SIGN STUDIO v1.2 (TRANSPARAN + RESIZE + ALEX BRUSH + QR VERCEL)
   // =========================================================================
   Halaman.sign = {
     muat: function () { return [['sign.queue', {}]]; },
@@ -649,9 +649,10 @@
         }
         var activeId = ctx.q.doc || items[0].id;
         var activeDoc = items.find(function (x) { return x.id === activeId; }) || items[0];
-        var stampPos = { xPct: 0.56, yPct: 0.76, pageNum: 1 };
+        var stampPos = { xPct: 0.56, yPct: 0.76, pageNum: 1, scale: 1.0, style: 'specimen', includeQr: true };
         var loadedPdfData = null;
         var pdfJsDoc = null;
+        var qrPreviewDataUrl = '';
 
         var selectorHtml = items.map(function (it) {
           return '<option value="' + esc(it.id) + '" ' + (it.id === activeDoc.id ? 'selected' : '') + '>' + esc(it.noDokumen) + ' — ' + esc(it.judul) + '</option>';
@@ -663,7 +664,7 @@
           '<div class="split-70-30">' +
             '<div class="pdf-stage" id="pdf-stage">' +
               '<div class="pdf-toolbar">' +
-                '<div class="fw-700" style="font-size:13px"><span class="mono">' + esc(activeDoc.noDokumen) + '</span> · Geser kotak TTD ke posisi diinginkan</div>' +
+                '<div class="fw-700" style="font-size:13px"><span class="mono">' + esc(activeDoc.noDokumen) + '</span> · Geser kotak TTD atau tarik sudut oranye untuk ubah ukuran</div>' +
                 '<div style="display:flex;align-items:center;gap:6px">' +
                   '<button type="button" class="btn btn-outline btn-sm" id="sign-prev">‹ Hal Sebelumnya</button>' +
                   '<span class="mono fw-700" id="sign-pinfo">Memuat PDF...</span>' +
@@ -673,13 +674,8 @@
               '<div class="pdf-canvas-wrap" id="pdf-sheet">' +
                 '<canvas id="sign-pdf-canvas" width="600" height="780"></canvas>' +
                 '<div class="stamp-box" id="stamp-box" style="left:56%;top:76%">' +
-                  '<div class="stamp-qr" id="stamp-qr-box">QR<br>SHA256</div>' +
-                  '<div style="font-size:10px;line-height:1.25">' +
-                    '<div style="color:var(--coral);font-weight:800">DIGITALLY SIGNED</div>' +
-                    '<div id="stamp-sig-slot"></div>' +
-                    '<b>' + esc(Sesi.me.nama) + '</b>' +
-                    '<div class="muted">' + esc(Sesi.me.jabatan || Sesi.me.role) + '</div>' +
-                  '</div>' +
+                  '<div id="stamp-inner" style="display:flex;align-items:center;gap:8px"></div>' +
+                  '<div class="stamp-resize-handle" id="stamp-resize" title="Tarik untuk mengubah ukuran TTD"></div>' +
                 '</div>' +
               '</div>' +
             '</div>' +
@@ -689,7 +685,17 @@
                 '<div><b>Status:</b> ' + badgeHtml(activeDoc.status) + '</div>' +
                 '<div style="margin-top:6px"><b>Tahap:</b> ' + (activeDoc.signedCount + 1) + ' dari ' + activeDoc.totalApprover + '</div>' +
               '</div>' +
-              '<div class="field"><label>Posisi Cepat Stempel</label><div style="display:flex;gap:6px">' +
+              '<div class="field"><label>Gaya Tanda Tangan (Transparan)</label>' +
+                '<select class="select" id="sign-style">' +
+                  '<option value="specimen">Spesimen TTD + Info Penandatangan</option>' +
+                  '<option value="alex_brush">Tulisan Nama Saja (Font Alex Brush)</option>' +
+                '</select></div>' +
+              '<div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer">' +
+                '<input type="checkbox" id="sign-qr-toggle" checked style="width:16px;height:16px;accent-color:var(--coral)">' +
+                '<span>Sertakan QR Verifikasi (internalsign.vercel.app)</span></label></div>' +
+              '<div class="field"><label style="display:flex;justify-content:space-between"><span>Ukuran Tanda Tangan</span><span class="mono" id="sign-scale-val">100%</span></label>' +
+                '<input type="range" id="sign-scale" min="50" max="180" value="100" style="width:100%;accent-color:var(--coral)"></div>' +
+              '<div class="field"><label>Posisi Cepat</label><div style="display:flex;gap:6px">' +
                 '<button type="button" class="btn btn-outline btn-sm" data-pos="bl" style="flex:1">Kiri Bawah</button>' +
                 '<button type="button" class="btn btn-outline btn-sm" data-pos="br" style="flex:1">Kanan Bawah</button>' +
               '</div></div>' +
@@ -706,7 +712,44 @@
         var canvas = ctx.el.querySelector('#sign-pdf-canvas');
         var pInfo = ctx.el.querySelector('#sign-pinfo');
         var box = ctx.el.querySelector('#stamp-box');
+        var inner = ctx.el.querySelector('#stamp-inner');
         var sheet = ctx.el.querySelector('#pdf-sheet');
+        var scaleInput = ctx.el.querySelector('#sign-scale');
+        var scaleValEl = ctx.el.querySelector('#sign-scale-val');
+
+        function renderStampPreview() {
+          box.classList.toggle('mode-alex', stampPos.style === 'alex_brush');
+          box.style.transform = 'scale(' + stampPos.scale + ')';
+          scaleValEl.textContent = Math.round(stampPos.scale * 100) + '%';
+
+          var qrHtml = '';
+          if (stampPos.includeQr) {
+            qrHtml = qrPreviewDataUrl
+              ? '<img class="stamp-qr-img" src="' + qrPreviewDataUrl + '" alt="QR">'
+              : '<div class="stamp-qr">QR<br>VERIFY</div>';
+          }
+
+          if (stampPos.style === 'alex_brush') {
+            inner.innerHTML = qrHtml + '<div class="stamp-alex-text">' + esc(Sesi.me.nama) + '</div>';
+          } else {
+            var sigImgHtml = (loadedPdfData && loadedPdfData.specimenBase64)
+              ? '<img class="stamp-sig-img" src="data:image/png;base64,' + loadedPdfData.specimenBase64 + '" alt="TTD">'
+              : '';
+            inner.innerHTML = qrHtml +
+              '<div style="font-size:10px;line-height:1.25">' +
+                sigImgHtml +
+                '<b>' + esc(Sesi.me.nama) + '</b>' +
+                '<div style="color:#374151">' + esc(Sesi.me.jabatan || Sesi.me.role) + '</div>' +
+              '</div>';
+          }
+        }
+
+        renderStampPreview();
+
+        // Generate QR preview transparan menuju https://internalsign.vercel.app/#/verify
+        CryptoPDF.makeQrPngBase64(CryptoPDF.DEFAULT_VERIFY_URL, true).then(function (url) {
+          if (url && !ctx.basi()) { qrPreviewDataUrl = url; renderStampPreview(); }
+        });
 
         function renderSignPage(n) {
           if (!pdfJsDoc) return;
@@ -715,19 +758,15 @@
           CryptoPDF.renderPdfPageToCanvas(pdfJsDoc, stampPos.pageNum, canvas, 640);
         }
 
-        // Muat PDF asli & Spesimen TTD dari backend segera saat Sign Studio dibuka
         Q('doc.getPdf', { id: activeDoc.id }).then(function (pdfData) {
           if (ctx.basi()) return;
           loadedPdfData = pdfData;
-          if (pdfData.specimenBase64) {
-            ctx.el.querySelector('#stamp-sig-slot').innerHTML =
-              '<img class="stamp-sig-img" src="data:image/png;base64,' + pdfData.specimenBase64 + '" alt="TTD">';
-          }
+          renderStampPreview();
           if (pdfData.pdfBase64 && pdfData.pdfBase64.length > 50) {
             CryptoPDF.loadPdfDocument(pdfData.pdfBase64).then(function (docObj) {
               if (!docObj || ctx.basi()) return;
               pdfJsDoc = docObj;
-              renderSignPage(docObj.numPages); // Default ke halaman terakhir (tempat TTD)
+              renderSignPage(docObj.numPages);
             }).catch(function () {
               pInfo.textContent = 'Pratinjau PDF tidak tersedia';
             });
@@ -737,22 +776,59 @@
             c2d.fillStyle = '#FFFFFF'; c2d.fillRect(0, 0, canvas.width, canvas.height);
             c2d.fillStyle = '#1C1C1E'; c2d.font = 'bold 20px sans-serif';
             c2d.fillText(activeDoc.noDokumen + ' - ' + activeDoc.judul.slice(0, 36), 36, 70);
-            c2d.fillStyle = '#6B7280'; c2d.font = '14px sans-serif';
-            c2d.fillText('Unggah file PDF asli di menu Pengajuan Dokumen untuk melihat isi PDF di sini.', 36, 110);
           }
         });
 
         ctx.el.querySelector('#sign-prev').addEventListener('click', function () { renderSignPage(stampPos.pageNum - 1); });
         ctx.el.querySelector('#sign-next').addEventListener('click', function () { renderSignPage(stampPos.pageNum + 1); });
 
-        // Drag stamp box
-        var dragging = false;
-        box.addEventListener('pointerdown', function (e) { dragging = true; box.setPointerCapture(e.pointerId); });
+        // Kontrol Gaya, QR, & Slider Ukuran
+        ctx.el.querySelector('#sign-style').addEventListener('change', function () {
+          stampPos.style = this.value;
+          renderStampPreview();
+        });
+        ctx.el.querySelector('#sign-qr-toggle').addEventListener('change', function () {
+          stampPos.includeQr = this.checked;
+          renderStampPreview();
+        });
+        scaleInput.addEventListener('input', function () {
+          stampPos.scale = Number(this.value) / 100;
+          renderStampPreview();
+        });
+
+        // Drag posisi kotak TTD & Drag sudut untuk Resize
+        var dragging = false, resizing = false, startX = 0, startScale = 1;
+        var resizeHandle = ctx.el.querySelector('#stamp-resize');
+
+        resizeHandle.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          resizing = true;
+          startX = e.clientX;
+          startScale = stampPos.scale;
+          resizeHandle.setPointerCapture(e.pointerId);
+        });
+        resizeHandle.addEventListener('pointermove', function (e) {
+          if (!resizing) return;
+          e.stopPropagation();
+          var dx = e.clientX - startX;
+          stampPos.scale = Math.max(0.5, Math.min(1.8, startScale + dx / 180));
+          scaleInput.value = String(Math.round(stampPos.scale * 100));
+          renderStampPreview();
+        });
+        resizeHandle.addEventListener('pointerup', function () { resizing = false; });
+
+        box.addEventListener('pointerdown', function (e) {
+          if (e.target === resizeHandle) return;
+          dragging = true;
+          box.setPointerCapture(e.pointerId);
+        });
         box.addEventListener('pointermove', function (e) {
-          if (!dragging) return;
+          if (!dragging || resizing) return;
           var rect = sheet.getBoundingClientRect();
-          var x = Math.max(8, Math.min(rect.width - box.offsetWidth - 8, e.clientX - rect.left - box.offsetWidth / 2));
-          var y = Math.max(8, Math.min(rect.height - box.offsetHeight - 8, e.clientY - rect.top - box.offsetHeight / 2));
+          var bw = box.offsetWidth * stampPos.scale;
+          var bh = box.offsetHeight * stampPos.scale;
+          var x = Math.max(6, Math.min(rect.width - bw - 6, e.clientX - rect.left - bw / 2));
+          var y = Math.max(6, Math.min(rect.height - bh - 6, e.clientY - rect.top - bh / 2));
           stampPos.xPct = x / rect.width;
           stampPos.yPct = y / rect.height;
           box.style.left = (stampPos.xPct * 100) + '%';
@@ -786,7 +862,6 @@
             var note = ctx.el.querySelector('#sign-note').value.trim();
             var attachCert = ctx.el.querySelector('#sign-cert').checked;
             var companyName = (Sesi.boot && Sesi.boot.branding && Sesi.boot.branding.companyName) || 'PT InternalSign Korporat Indonesia';
-            var verifyBaseUrl = (Sesi.boot && Sesi.boot.branding && Sesi.boot.branding.baseUrl) || (window.location.origin + window.location.pathname);
 
             return CryptoPDF.stampAndHashPdf({
               pdfBase64: pdfData.pdfBase64,
@@ -796,7 +871,6 @@
               docTitle: activeDoc.judul,
               docCategory: activeDoc.kategori,
               companyName: companyName,
-              verifyBaseUrl: verifyBaseUrl,
               signerName: Sesi.me.nama,
               signerEmail: Sesi.me.email,
               signerTitle: Sesi.me.jabatan || Sesi.me.role,
@@ -806,6 +880,9 @@
               pageNum: stampPos.pageNum,
               xPct: stampPos.xPct,
               yPct: stampPos.yPct,
+              scale: stampPos.scale,
+              signStyle: stampPos.style,
+              includeQr: stampPos.includeQr,
               attachCertificate: attachCert
             }).then(function (stamped) {
               return T('doc.sign', {
